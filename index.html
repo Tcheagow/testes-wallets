@@ -3,17 +3,173 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Testes wallets</title>
+<meta name="robots" content="noindex">
+<title>Teste do iFrame de carteiras digitais</title>
 <style>
-    body { font-family: sans-serif; padding: 16px; font-size: 18px; }
-    li { margin: 12px 0; }
+    body { font-family: system-ui, sans-serif; margin: 24px; background: #f4f5f7; color: #1f2933; max-width: 960px; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    h2 { font-size: 15px; margin: 24px 0 8px; }
+    .card { background: #fff; border: 1px solid #d9dde3; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+    label { display: flex; flex-direction: column; font-size: 12px; gap: 4px; }
+    input, select { padding: 6px 8px; font-size: 14px; }
+    button { padding: 8px 16px; font-size: 14px; cursor: pointer; }
+    iframe { border: 1px dashed #9aa5b1; background: #fff; display: block; }
+    .url { font-size: 11px; color: #7b8794; word-break: break-all; margin: 8px 0; }
+    .status { font-weight: 600; }
+    .PASS { color: #1b7f3b; }
+    .FAIL { color: #c0392b; }
+    .log { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; background: #1f2933; color: #e4e7eb; padding: 8px; border-radius: 4px; min-height: 40px; max-height: 240px; overflow: auto; }
+    .hint { font-size: 12px; color: #52606d; }
 </style>
 </head>
 <body>
-<h3>Testes de disponibilidade de wallets</h3>
-<ul>
-    <li><a href="google-pay.html">Google Pay (isReadyToPay)</a></li>
-    <li><a href="apple-pay.html">Apple Pay (canMakePayments)</a></li>
+<h1>Teste do iFrame de carteiras digitais</h1>
+<p class="hint">Uso: <code>?externalToken=TOKEN</code>. Opcionais: <code>buttonSize</code> (EXTRA_LARGE, LARGE, MEDIUM, SMALL), <code>buttonColor</code> (hex sem #), <code>width</code>, <code>height</code> e <code>base</code> (origem do Asaas).</p>
+
+<div class="card">
+    <div class="row">
+        <label>externalToken
+            <input id="token" size="28" placeholder="token da cobrança">
+        </label>
+        <label>Tamanho
+            <select id="size">
+                <option value="">(padrão)</option>
+                <option>EXTRA_LARGE</option>
+                <option>LARGE</option>
+                <option>MEDIUM</option>
+                <option>SMALL</option>
+            </select>
+        </label>
+        <label>Cor (hex sem #)
+            <input id="color" size="8" maxlength="6" placeholder="1E3A8A">
+        </label>
+        <label>Largura (px)
+            <input id="width" type="number" size="5" value="480" style="width: 80px;">
+        </label>
+        <label>Altura (px)
+            <input id="height" type="number" size="5" value="98" style="width: 80px;">
+        </label>
+        <label>Origem do Asaas
+            <input id="base" size="32" value="https://www.asaas.com">
+        </label>
+        <button id="load" type="button">Carregar</button>
+    </div>
+</div>
+
+<h2>iFrame</h2>
+<div class="card">
+    <div class="url" id="url"></div>
+    <iframe id="frame" title="Botão de pagamento via carteiras digitais"></iframe>
+    <p>Resultado: <span class="status" id="result">aguardando</span> <span id="detail" class="hint"></span></p>
+</div>
+
+<h2>Mensagens recebidas (postMessage)</h2>
+<div class="log" id="log"></div>
+
+<h2>Conferir à mão</h2>
+<ul class="hint">
+    <li>Console do navegador sem violação de Content-Security-Policy (inclusive <code>frame-ancestors</code>).</li>
+    <li>Aba Network: resposta de <code>/w/button/</code> sem <code>X-Frame-Options</code>.</li>
+    <li>Clique no botão abre a Hosted Page em outra aba.</li>
+    <li>Texto do botão muda conforme o User-Agent (Android/iPhone vs. desktop).</li>
 </ul>
+
+<script>
+    var MESSAGE_SOURCE = "asaas-wallet-button";
+    var WAIT_MS = 8000;
+    var ALLOWED_HOST = /^(([a-z0-9-]+\.)*asaas\.com|[a-z0-9-]+\.trycloudflare\.com)$/i;
+    var params = new URLSearchParams(location.search);
+
+    var el = {};
+    ["token", "size", "color", "width", "height", "base", "load", "url", "frame", "result", "detail", "log"].forEach(function (id) {
+        el[id] = document.getElementById(id);
+    });
+
+    if (params.get("externalToken")) el.token.value = params.get("externalToken");
+    if (params.get("buttonSize")) el.size.value = params.get("buttonSize");
+    if (params.get("buttonColor")) el.color.value = params.get("buttonColor");
+    if (params.get("width")) el.width.value = params.get("width");
+    if (params.get("height")) el.height.value = params.get("height");
+    if (params.get("base")) el.base.value = params.get("base");
+
+    function log(text) {
+        el.log.textContent += new Date().toLocaleTimeString() + "  " + text + "\n";
+        el.log.scrollTop = el.log.scrollHeight;
+    }
+
+    function setResult(status, detail) {
+        el.result.textContent = status;
+        el.result.className = "status " + status;
+        el.detail.textContent = detail || "";
+    }
+
+    var onMessage = null;
+    var timer = null;
+
+    function load() {
+        var token = el.token.value.trim();
+        var baseUrl;
+
+        try {
+            baseUrl = new URL(el.base.value.trim());
+        } catch (e) {
+            setResult("FAIL", "origem inválida");
+            return;
+        }
+
+        if (baseUrl.protocol !== "https:" || !ALLOWED_HOST.test(baseUrl.hostname)) {
+            setResult("FAIL", "origem não permitida nesta página de teste");
+            return;
+        }
+
+        if (!token) {
+            setResult("FAIL", "informe o externalToken");
+            return;
+        }
+
+        var query = new URLSearchParams();
+        if (el.size.value) query.set("buttonSize", el.size.value);
+        if (el.color.value.trim()) query.set("buttonColor", el.color.value.trim());
+        var queryString = query.toString();
+        var url = baseUrl.origin + "/w/button/" + encodeURIComponent(token) + (queryString ? "?" + queryString : "");
+
+        if (onMessage) window.removeEventListener("message", onMessage);
+        clearTimeout(timer);
+
+        el.frame.style.width = (el.width.value || 480) + "px";
+        el.frame.style.height = (el.height.value || 98) + "px";
+        el.url.textContent = url;
+        el.log.textContent = "";
+        setResult("aguardando", "");
+
+        var received = 0;
+
+        onMessage = function (event) {
+            if (event.source !== el.frame.contentWindow) return;
+
+            received++;
+            log("← " + event.origin + " " + JSON.stringify(event.data));
+
+            var problems = [];
+            if (event.origin !== baseUrl.origin) problems.push("origem " + event.origin);
+            if (!event.data || event.data.source !== MESSAGE_SOURCE) problems.push("source inesperado");
+            if (event.data && event.data.event === "error") problems.push("error: " + event.data.reason);
+
+            setResult(problems.length ? "FAIL" : "PASS", problems.length ? problems.join("; ") : "evento " + event.data.event);
+        };
+
+        window.addEventListener("message", onMessage);
+        timer = setTimeout(function () {
+            if (received === 0) setResult("FAIL", "nenhuma mensagem em " + (WAIT_MS / 1000) + "s (bloqueado por CSP/X-Frame-Options? veja o console)");
+        }, WAIT_MS);
+
+        log("→ " + url);
+        el.frame.src = url;
+    }
+
+    el.load.addEventListener("click", load);
+    if (params.get("externalToken")) load();
+</script>
 </body>
 </html>
