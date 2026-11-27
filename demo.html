@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Botão de pagamento via carteiras digitais</title>
+<style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 32px 16px; background: #f4f5f7; color: #1f2933; }
+    main { max-width: 560px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sub { font-size: 14px; color: #52606d; margin: 0 0 24px; }
+    .card { background: #fff; border: 1px solid #d9dde3; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #52606d; margin-bottom: 8px; }
+    .segmented { display: flex; gap: 8px; flex-wrap: wrap; }
+    .segmented button { flex: 1; min-width: 80px; padding: 10px 12px; font-size: 14px; border: 1px solid #cbd2d9; background: #fff; border-radius: 6px; cursor: pointer; }
+    .segmented button[aria-pressed="true"] { border-color: #1e3a8a; background: #e8eefc; font-weight: 600; }
+    .swatches { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .swatch { width: 36px; height: 36px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #cbd2d9; cursor: pointer; padding: 0; }
+    .swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px #1e3a8a; }
+    .swatch.default { background: repeating-linear-gradient(45deg, #fff, #fff 4px, #e4e7eb 4px, #e4e7eb 8px); }
+    .custom { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 12px; }
+    .custom input { width: 44px; height: 36px; padding: 0; border: 1px solid #cbd2d9; border-radius: 6px; background: #fff; cursor: pointer; }
+    .stage { background: #fff; border: 1px dashed #9aa5b1; border-radius: 8px; padding: 16px; display: flex; justify-content: center; overflow-x: auto; }
+    iframe { border: 0; width: 480px; height: 98px; max-width: 100%; background: transparent; }
+    .error { color: #c0392b; font-size: 14px; margin-top: 8px; }
+    .token { display: flex; gap: 8px; margin-top: 8px; }
+    .token input { flex: 1; padding: 8px; font-size: 14px; }
+    .token button { padding: 8px 14px; font-size: 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+    <h1>Pagar com carteiras digitais</h1>
+    <p class="sub">Escolha o tamanho e a cor do botão e veja o resultado.</p>
+
+    <div class="card">
+        <div class="label">Tamanho</div>
+        <div class="segmented" id="sizes"></div>
+    </div>
+
+    <div class="card">
+        <div class="label">Cor</div>
+        <div class="swatches" id="swatches"></div>
+        <label class="custom">Outra cor: <input type="color" id="custom" value="#1e3a8a"></label>
+    </div>
+
+    <div class="stage" id="stage"><iframe id="frame" title="Botão de pagamento via carteiras digitais"></iframe></div>
+    <div id="message" class="error"></div>
+</main>
+
+<script>
+    var BASE = "https://www.asaas.com";
+    var SIZES = [["SMALL", "Pequeno"], ["MEDIUM", "Médio"], ["LARGE", "Grande"], ["EXTRA_LARGE", "Extra grande"]];
+    var COLORS = ["1E3A8A", "0B6E4F", "B42318", "6D28D9", "C2410C", "111827"];
+    var ALLOWED_HOST = /^(([a-z0-9-]+\.)*asaas\.com|[a-z0-9-]+\.trycloudflare\.com)$/i;
+
+    var params = new URLSearchParams(location.search);
+    var token = params.get("externalToken");
+    var state = { size: params.get("buttonSize") || "MEDIUM", color: (params.get("buttonColor") || "").toUpperCase() };
+    var frame = document.getElementById("frame");
+    var message = document.getElementById("message");
+    var customInput = document.getElementById("custom");
+
+    try {
+        var baseParam = params.get("base");
+        if (baseParam) {
+            var baseUrl = new URL(baseParam);
+            if (baseUrl.protocol === "https:" && ALLOWED_HOST.test(baseUrl.hostname)) BASE = baseUrl.origin;
+        }
+    } catch (e) { }
+
+    function askToken() {
+        message.innerHTML = '<form class="token" id="tokenForm"><input id="tokenInput" placeholder="externalToken da cobrança"><button>Carregar</button></form>';
+        document.getElementById("tokenForm").addEventListener("submit", function (e) {
+            e.preventDefault();
+            var value = document.getElementById("tokenInput").value.trim();
+            if (value) {
+                token = value;
+                message.textContent = "";
+                render();
+            }
+        });
+    }
+
+    function render() {
+        Array.prototype.forEach.call(document.querySelectorAll("#sizes button"), function (b) {
+            b.setAttribute("aria-pressed", String(b.dataset.value === state.size));
+        });
+        Array.prototype.forEach.call(document.querySelectorAll(".swatch"), function (b) {
+            b.setAttribute("aria-pressed", String(b.dataset.value === state.color));
+        });
+        if (state.color) customInput.value = "#" + state.color.toLowerCase();
+
+        if (!token) {
+            askToken();
+            return;
+        }
+
+        var query = new URLSearchParams();
+        query.set("buttonSize", state.size);
+        if (state.color) query.set("buttonColor", state.color);
+        frame.src = BASE + "/w/button/" + encodeURIComponent(token) + "?" + query.toString();
+    }
+
+    function addSwatch(hex) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = hex ? "swatch" : "swatch default";
+        b.dataset.value = hex;
+        if (hex) b.style.background = "#" + hex;
+        b.title = hex ? "#" + hex : "Cor padrão";
+        b.addEventListener("click", function () { state.color = hex; render(); });
+        document.getElementById("swatches").appendChild(b);
+    }
+
+    SIZES.forEach(function (item) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.dataset.value = item[0];
+        b.textContent = item[1];
+        b.addEventListener("click", function () { state.size = item[0]; render(); });
+        document.getElementById("sizes").appendChild(b);
+    });
+
+    addSwatch("");
+    COLORS.forEach(addSwatch);
+
+    var timer = null;
+    customInput.addEventListener("input", function () {
+        state.color = customInput.value.replace("#", "").toUpperCase();
+        clearTimeout(timer);
+        timer = setTimeout(render, 250);
+    });
+
+    render();
+</script>
+</body>
+</html>
