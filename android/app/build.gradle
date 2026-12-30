@@ -1,0 +1,23 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.example.webviewwallets"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.example.webviewwallets"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.webkit:webkit:1.14.0"
+    implementation "androidx.browser:browser:1.8.0"
+}
